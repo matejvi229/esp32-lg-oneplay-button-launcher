@@ -580,6 +580,9 @@ void handleNecCommand(uint8_t command, bool isRepeat) {
         sendPointerOrSimpleRequest("ENTER", "tv_enter", "ssap://com.webos.service.ime/sendEnterKey");
       }
       break;
+    case 0x24:  // OK (RC5 address 0x4, live capture)
+      sendPointerOrSimpleRequest("ENTER", "tv_enter", "ssap://com.webos.service.ime/sendEnterKey");
+      break;
     case 0x18:  // RIGHT (PulseDistance-specific mapping)
       sendPointerButton("RIGHT");
       break;
@@ -602,16 +605,16 @@ void handleNecCommand(uint8_t command, bool isRepeat) {
     case 0x1D:  // TV key keeps direct OnePlay launch shortcut
       launchOnePlay();
       break;
-    case 0x0E:  // VOLUME+
+    case 0x14:  // remote VOL+ (arrives as 0x14; swapped with CH+ per live test)
       sendVolumeAction("tv_volume_up", "ssap://audio/volumeUp", "VOLUMEUP");
       break;
-    case 0x0A:  // VOLUME-
+    case 0x17:  // remote VOL- (arrives as 0x17; swapped with CH- per live test)
       sendVolumeAction("tv_volume_down", "ssap://audio/volumeDown", "VOLUMEDOWN");
       break;
-    case 0x14:  // CHANNEL+
+    case 0x0E:  // remote CH+ (arrives as 0x0E; swapped with VOL+ per live test)
       sendPointerButton("CHANNELUP");
       break;
-    case 0x17:  // CHANNEL-
+    case 0x0A:  // remote CH- (arrives as 0x0A; swapped with VOL- per live test)
       sendPointerButton("CHANNELDOWN");
       break;
     case 0x0D:  // MUTE
