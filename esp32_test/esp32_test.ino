@@ -3,6 +3,7 @@
 #include <Preferences.h>
 #include <WebSocketsClient.h>
 #include <WiFi.h>
+#include <WiFiUdp.h>
 #include "config.h"
 
 const uint32_t BAUD_RATE = 115200;
@@ -12,6 +13,8 @@ const int IR_RECEIVE_PIN = 4;
 const uint32_t DEBOUNCE_MS = 35;
 const uint32_t IR_REPEAT_GUARD_MS = 220;
 const uint32_t WIFI_RETRY_MS = 10000;
+const uint32_t POWER_ON_LAUNCH_DELAY_MS = 5000;  // Delay between waking the TV and launching OnePlay.
+const uint32_t POWER_KEY_GUARD_MS = 1500;       // Ignore repeated POWER presses within this window.
 const bool NEC_CODE_0x16_IS_RIGHT = true;  // false = ENTER, true = RIGHT
 const bool LOG_ALL_IR_PACKETS = true;
 const bool LOG_RAW_IR_TIMINGS = true;
@@ -79,6 +82,10 @@ const char* WIFI_PASSWORD = WIFI_PASSWORD_VALUE;
 const char* TV_IP = TV_IP_VALUE;
 const uint16_t TV_PORT = TV_PORT_VALUE;
 const char* DEFAULT_ONEPLAY_APP_ID = ONEPLAY_APP_ID_VALUE;
+#ifndef TV_MAC_VALUE
+#define TV_MAC_VALUE ""
+#endif
+const char* TV_MAC = TV_MAC_VALUE;  // Needed for Wake-on-LAN power on.
 
 const char REGISTRATION_PAYLOAD[] PROGMEM = R"json({
   "id":"register_0",
@@ -206,6 +213,9 @@ bool stableButtonState = HIGH;
 uint32_t lastDebounceMs = 0;
 uint32_t lastWifiRetryMs = 0;
 uint32_t lastIrActionMs = 0;
+uint32_t lastPowerKeyMs = 0;
+uint32_t powerOnLaunchAtMs = 0;
+bool powerOnLaunchScheduled = false;
 uint8_t lastIrCommand = 0xFF;
 
 bool containsIgnoreCase(const String& haystack, const String& needle) {
@@ -498,6 +508,78 @@ void launchOnePlay() {
   Serial.println(appId);
 }
 
+bool sendWakeOnLan() {
+  unsigned int m[6];
+  if (sscanf(TV_MAC, "%x:%x:%x:%x:%x:%x", &m[0], &m[1], &m[2], &m[3], &m[4], &m[5]) != 6) {
+    Serial.println("TV_MAC_VALUE missing or invalid in config.h, cannot wake TV");
+    return false;
+  }
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("WiFi not connected, cannot wake TV");
+    return false;
+  }
+
+  uint8_t packet[102];
+  memset(packet, 0xFF, 6);
+  for (int i = 0; i < 16; ++i) {
+    for (int j = 0; j < 6; ++j) {
+      packet[6 + i * 6 + j] = (uint8_t)m[j];
+    }
+  }
+
+  const IPAddress ip = WiFi.localIP();
+  const IPAddress mask = WiFi.subnetMask();
+  IPAddress subnetBroadcast;
+  for (int i = 0; i < 4; ++i) {
+    subnetBroadcast[i] = ip[i] | (uint8_t)~mask[i];
+  }
+  const IPAddress targets[] = {subnetBroadcast, IPAddress(255, 255, 255, 255)};
+
+  WiFiUDP udp;
+  for (int attempt = 0; attempt < 3; ++attempt) {
+    for (const IPAddress& target : targets) {
+      udp.beginPacket(target, 9);
+      udp.write(packet, sizeof(packet));
+      udp.endPacket();
+    }
+    delay(20);
+  }
+  Serial.println("Wake-on-LAN packet sent");
+  return true;
+}
+
+void handlePowerKey() {
+  if (lastPowerKeyMs != 0 && (millis() - lastPowerKeyMs) < POWER_KEY_GUARD_MS) {
+    return;
+  }
+  lastPowerKeyMs = millis();
+
+  if (tvRegistered) {
+    // TV is on: turn it off and cancel any scheduled launch.
+    powerOnLaunchScheduled = false;
+    pendingLaunch = false;
+    sendSimpleRequest("tv_turn_off", "ssap://system/turnOff");
+    Serial.println("Power: TV on -> turn off");
+    return;
+  }
+
+  // TV is off: wake it, then launch OnePlay after the delay.
+  Serial.println("Power: TV off -> wake, OnePlay launch scheduled");
+  if (sendWakeOnLan()) {
+    powerOnLaunchAtMs = millis();
+    powerOnLaunchScheduled = true;
+  }
+}
+
+void updatePowerOnLaunch() {
+  if (!powerOnLaunchScheduled || (millis() - powerOnLaunchAtMs) < POWER_ON_LAUNCH_DELAY_MS) {
+    return;
+  }
+  powerOnLaunchScheduled = false;
+  Serial.println("Power-on delay elapsed, launching OnePlay");
+  launchOnePlay();  // Deferred automatically until the TV accepts registration.
+}
+
 void handleOnePlayMenuShortcut() {
   // First press: launch OnePlay. Next presses: toggle in-app list/menu.
   if (!oneplaySessionActive) {
@@ -537,8 +619,8 @@ void handleNecCommand(uint8_t command, bool isRepeat) {
   Serial.println(command, HEX);
 
   switch (command) {
-    case 0x0C:  // OFF
-      sendSimpleRequest("tv_turn_off", "ssap://system/turnOff");
+    case 0x0C:  // POWER: off when TV is on; wake + OnePlay when TV is off
+      handlePowerKey();
       break;
     case 0x6B:  // RED
       sendPointerButton("RED");
@@ -1004,6 +1086,7 @@ void setup() {
 void loop() {
   updateButton();
   updateIrReceiver();
+  updatePowerOnLaunch();
 
   if (WiFi.status() == WL_CONNECTED) {
     ws.loop();
