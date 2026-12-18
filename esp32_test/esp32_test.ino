@@ -991,10 +991,10 @@ void setup() {
   IrReceiver.begin(IR_RECEIVE_PIN, DISABLE_LED_FEEDBACK);
 
   prefs.begin("lg_remote", false);
-  const uint8_t storedKeySchema = prefs.getUChar("client_key_schema", 0);
+  const uint8_t storedKeySchema = prefs.getUChar("ck_schema", 0);
   if (storedKeySchema != CLIENT_KEY_SCHEMA_VERSION) {
     prefs.remove("client_key");
-    prefs.putUChar("client_key_schema", CLIENT_KEY_SCHEMA_VERSION);
+    prefs.putUChar("ck_schema", CLIENT_KEY_SCHEMA_VERSION);
     Serial.println("Saved client-key cleared (schema update). Pairing prompt expected on TV.");
   }
   clientKey = prefs.getString("client_key", "");
