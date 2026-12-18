@@ -12,7 +12,7 @@ const int IR_RECEIVE_PIN = 4;
 const uint32_t DEBOUNCE_MS = 35;
 const uint32_t IR_REPEAT_GUARD_MS = 220;
 const uint32_t WIFI_RETRY_MS = 10000;
-const bool NEC_CODE_0x16_IS_RIGHT = false;  // false = ENTER, true = RIGHT
+const bool NEC_CODE_0x16_IS_RIGHT = true;  // false = ENTER, true = RIGHT
 const bool LOG_ALL_IR_PACKETS = true;
 const bool LOG_RAW_IR_TIMINGS = true;
 const uint8_t CLIENT_KEY_SCHEMA_VERSION = 2;  // Bump to force re-pairing when manifest permissions change.
@@ -41,7 +41,7 @@ const PulseDistanceMapEntry PULSE_DISTANCE_MAP[] = {
   {0x1200088, 28, 0x12},  // MENU
   {0x8D0008, 26, 0x41},   // EPG
   {0x68088, 26, 0x3C},    // TXT
-  {0x28D0008, 26, 0x16},  // OK
+  {0x28D0008, 26, 0x24},  // OK
   {0x2068088, 26, 0x10},  // UP
   {0x2040088, 27, 0x10},  // UP (live capture variant)
   {0x2180008, 27, 0x11},  // DOWN
@@ -564,9 +564,6 @@ void handleNecCommand(uint8_t command, bool isRepeat) {
     case 0x3F:  // REC
       Serial.println("REC has no configured SSAP action");
       break;
-    case 0x12:  // MENU: launch OnePlay first, then toggle in-app menu list
-      handleOnePlayMenuShortcut();
-      break;
     case 0x41:  // EPG
       sendSimpleRequest("tv_epg_info", "ssap://tv/getChannelProgramInfo");
       break;
@@ -595,6 +592,7 @@ void handleNecCommand(uint8_t command, bool isRepeat) {
     case 0x15:  // LEFT
       sendPointerButton("LEFT");
       break;
+    case 0x12:  // MENU behaves the same as BACK
     case 0x1F:  // BACK
       sendPointerButton("BACK");
       oneplayMenuOpened = false;
